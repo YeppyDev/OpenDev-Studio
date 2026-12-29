@@ -1,5 +1,7 @@
 """OpenDev Studio — loopback-only Ollama workspace."""
 import json
+import argparse
+import workspace
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -44,7 +46,7 @@ class Studio(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.send({}, 403)
         if self.path == '/':
-            return self.send(Path(__file__).with_name('index.html').read_bytes())
+            return self.send(Path(__file__).with_name('index.html').read_bytes().replace(b'__STUDIO_SESSION__', workspace.SESSION.encode()))
         if self.path != '/models':
             return self.send({}, 404)
         try:
@@ -86,7 +88,23 @@ class Studio(BaseHTTPRequestHandler):
         except OSError:
             pass
 
+    def project_request(self):
+        if (not self.allowed() or self.headers.get('X-Studio') != workspace.SESSION or
+                self.headers.get('Content-Type') != 'application/json' or
+                self.headers.get('Origin') != 'http://' + self.headers.get('Host','')):
+            return self.send({}, 403)
+        try:
+            size = int(self.headers['Content-Length'])
+            if not 0 < size <= 900000:
+                raise ValueError('Request too large.')
+            data = json.loads(self.rfile.read(size))
+            self.send(workspace.dispatch(data))
+        except (ValueError, OSError, TypeError, KeyError, AttributeError) as exc:
+            self.send({'error':str(exc)}, 400)
+
     def do_POST(self):
+        if self.path == '/project':
+            return self.project_request()
         if not self.allowed() or self.path not in ('/run', '/stream') or self.headers.get('Content-Type') != 'application/json':
             return self.send({}, 403)
         try:
@@ -108,6 +126,12 @@ class Studio(BaseHTTPRequestHandler):
             payload = dict(model=model, stream=self.path == '/stream', messages=[
                 dict(role='system', content=instruction + ' You cannot run tools or edit files.'),
                 dict(role='user', content=prompt)])
+            if job.get('proposal') and job['role'] == 'Engineer':
+                payload['format'] = 'json'
+                payload['messages'][0]['content'] += (
+                    ' Propose a complete replacement for the designated target only.'
+                    ' Respond with a JSON object containing one string field "content"'
+                    ' holding the entire file, without markdown fences or omissions.')
             if payload['stream']:
                 return self.stream(payload)
             result = ollama('chat', payload)
@@ -120,6 +144,11 @@ class Studio(BaseHTTPRequestHandler):
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--project')
+    args = parser.parse_args()
+    if args.project:
+        workspace.current = workspace.Project(args.project)
     with ThreadingHTTPServer(('127.0.0.1', 8765), Studio) as server:
         url = 'http://127.0.0.1:8765/'
         print(url, '  Ctrl+C to stop')
