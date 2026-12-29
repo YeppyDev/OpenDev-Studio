@@ -1,14 +1,21 @@
 name: Studio checks
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [main, feature/studio-office-02]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: studio-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   test:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         os: [windows-latest, ubuntu-latest]
-        python: ['3.10', '3.13']
+        python: ['3.10', '3.14']
     steps:
       - uses: actions/checkout@v4
         with:
@@ -17,3 +24,54 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m unittest -v
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y nsis
+      - run: python3 packaging/build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: dist/
+          if-no-files-found: error
+  install:
+    needs: package
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: dist
+      - run: ./packaging/smoke.ps1
+        shell: pwsh
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [install, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: dist
+      - name: Publish the first preview once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          cd dist
+          sha256sum --check SHA256SUMS.txt
+          tag=v0.4.0-preview.1
+          if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease \
+            --title "OpenDev Studio 0.4.0 preview 1" \
+            --notes "Run a three-person coding office with Ollama. Review one file at a time and undo changes during your session. Windows x64 setup includes Python. Install Ollama and a local chat model separately. The installer is unsigned. Start with a disposable project and see the README for the walkthrough and privacy limits." \
+            OpenDev-Studio-0.4.0-preview.1-x64.exe SHA256SUMS.txt

@@ -175,7 +175,45 @@ class Project:
         return dict(undo=self.history[-1][0] if self.history else '')
 
 
+def windows_folder():
+    """Use a Windows shell picker without a Tk dependency."""
+    import ctypes as c
+    from ctypes import wintypes as w
+
+    class BrowseInfo(c.Structure):
+        _fields_ = [('owner', w.HWND), ('root', c.c_void_p), ('display', w.LPWSTR),
+                    ('title', w.LPCWSTR), ('flags', w.UINT), ('callback', c.c_void_p),
+                    ('param', w.LPARAM), ('image', c.c_int)]
+
+    shell = c.windll.shell32
+    ole = c.windll.ole32
+    shell.SHBrowseForFolderW.argtypes = [c.POINTER(BrowseInfo)]
+    shell.SHBrowseForFolderW.restype = c.c_void_p
+    shell.SHGetPathFromIDListW.argtypes = [c.c_void_p, w.LPWSTR]
+    ole.CoTaskMemFree.argtypes = [c.c_void_p]
+    if ole.OleInitialize(None) < 0:
+        raise ValueError('Windows folder picker unavailable.')
+    try:
+        info = BrowseInfo()
+        info.title = 'Open a trusted project folder'
+        info.flags = 0x51  # filesystem directories, edit box, modern dialog
+        item = shell.SHBrowseForFolderW(c.byref(info))
+        if not item:
+            return ''
+        try:
+            path = c.create_unicode_buffer(260)
+            if not shell.SHGetPathFromIDListW(item, path):
+                raise ValueError('Select a local folder with a shorter path.')
+            return path.value
+        finally:
+            ole.CoTaskMemFree(item)
+    finally:
+        ole.OleUninitialize()
+
+
 def pick():
+    if sys.platform == 'win32':
+        return windows_folder()
     script = """import tkinter as tk, json
 from tkinter import filedialog
 root=tk.Tk()
