@@ -1,0 +1,88 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenDev Studio</title>
+<style>
+*{box-sizing:border-box}body{background:#101318;color:#edf2f7;font:15px system-ui;margin:0 auto;padding:4vw;max-width:1100px}
+header,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding-bottom:24px;border-bottom:1px solid #303741}strong{font-size:20px}b,small{color:#83e5bf}h1{letter-spacing:-1px;margin:36px 0 18px}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:14px}
+article,main,details{padding:20px;background:#1b2029;border:1px solid #303946;border-radius:16px;margin-bottom:14px}
+select,button,textarea{font:inherit;color:inherit;border:1px solid #3b4552;background:#141820;border-radius:9px;padding:10px;max-width:100%}
+article select,textarea{width:100%;margin-top:16px}textarea{resize:vertical;line-height:1.55;margin-bottom:12px;padding:15px}
+button,summary{cursor:pointer}button:hover{border-color:#81e3be}#run{background:#87edc5;color:#11271f;font-weight:bold;padding-inline:24px}
+:disabled{opacity:.5;cursor:default}pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;color:#d8e0ec}#status{color:#f0c787}summary{font-weight:600}
+figure{margin:0 auto 18px;width:108px;height:80px;position:relative;background:linear-gradient(transparent 68%,#ab805e 68% 77%,transparent 77%),linear-gradient(90deg,transparent 8%,#615249 8% 14%,transparent 14% 86%,#615249 86% 92%,transparent 92%) bottom/100% 25% no-repeat}
+figure:before{content:'';position:absolute;left:26px;top:7px;background:#edb78c;width:26px;height:26px;border-top:7px solid #483833;box-shadow:0 21px var(--shirt)}
+figure:after{content:'z Z';color:#b2bfd0;position:absolute;right:4px;top:0;font:bold 13px monospace}
+i{position:absolute;left:47px;top:30px;width:40px;height:25px;background:#394557;border:3px solid #5b6878;transform:skew(-10deg)}
+.active{border-color:#83e5bf}.active i{background:#83e5bf}.active figure:after{content:'•••';color:#83e5bf}.active figure:before{animation:work .6s infinite alternate}@keyframes work{to{transform:translateY(3px)}}
+@media(prefers-reduced-motion:reduce){.active figure:before{animation:none}}
+</style>
+<header><strong><b>▰</b> OpenDev Studio</strong><div class="bar"><span id="status" role="status"></span><button id="refresh">Refresh models</button></div></header>
+<h1>Team office</h1><section></section>
+<main><div class="bar"><strong>New task</strong><select aria-label="Workflow" id="flow"><option>Full team</option></select></div>
+<textarea rows="5" maxlength="24000" aria-label="Task" placeholder="Describe a task or paste code for review…"></textarea>
+<div class="bar"><span id="note" role="status">Choose installed local models for private work.</span><button id="run" disabled>Run task →</button></div></main>
+<div class="bar"><h2>Run history</h2><button id="save" disabled>Export Markdown</button></div><div id="history">Results stay in this tab until refreshed.</div>
+<script>
+const $=s=>document.querySelector(s), roles=['Planner','Engineer','Reviewer'], cards=[], logs=[]
+for(const [n,r] of roles.entries()){
+ const a=document.createElement('article')
+ a.style.setProperty('--shirt',['#bea6fb','#75c7fd','#ed976b'][n])
+ a.innerHTML='<figure aria-hidden="true"><i></i></figure><div class="bar"><strong>'+r+'</strong><small>Idle</small></div><select aria-label="'+r+' model"></select>'
+ $('section').append(a);cards.push(a);$('#flow').add(new Option(r))
+}
+async function api(path,opts){
+ const res=await fetch(path,opts), data=await res.json()
+ if(!res.ok)throw Error(data.error||'Request refused')
+ return data
+}
+async function refresh(){
+ $('#refresh').disabled=$('#run').disabled=true
+ $('#status').textContent='Checking Ollama…'
+ try{
+  const models=await api('/models')
+  for(const [i,a] of cards.entries()){
+   const s=a.querySelector('select'),prev=s.value
+   s.replaceChildren(...models.map(m=>new Option(m)))
+   s.value=models.includes(prev)?prev:models.find(m=>m.toLowerCase()===(i?'qwen3:8b':'qwen3:4b'))||models[0]
+  }
+  $('#status').textContent=models.length?'Ollama connected':'Install a model in Ollama first'
+  $('#run').disabled=!models.length
+ }catch(e){$('#status').textContent=e.message}
+ $('#refresh').disabled=false
+}
+$('#refresh').onclick=refresh;refresh()
+$('#run').onclick=async()=>{
+ const task=$('textarea').value.trim()
+ if(!task){$('textarea').focus();return}
+ const mode=$('#flow').selectedIndex
+ const controls=document.querySelectorAll('select,textarea,#refresh,#run')
+ controls.forEach(c=>c.disabled=true)
+ if(!logs.length)$('#history').replaceChildren()
+ const group=document.createElement('div');$('#history').prepend(group)
+ const title=document.createElement('h3');title.textContent=task.slice(0,90);group.append(title)
+ let context='Task\n'+task
+ logs.push('# '+context);$('#save').disabled=false
+ for(const [i,a] of cards.entries()){
+  if(mode&&mode!==i+1)continue
+  const role=roles[i],model=a.querySelector('select').value
+  a.classList.add('active');a.querySelector('small').textContent='Working'
+  $('#note').textContent=role+' is working…'
+  const panel=document.createElement('details'),head=document.createElement('summary'),out=document.createElement('pre')
+  head.textContent=role+' · '+model;panel.open=true;panel.append(head,out);group.append(panel)
+  try{
+   const data=await api('/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role,model,prompt:context})})
+   out.textContent=data.answer
+   context+='\n\n'+role+' draft:\n'+data.answer
+   logs.push('## '+head.textContent+'\n\n'+data.answer)
+   $('#note').textContent='Task complete'
+  }catch(e){out.textContent=e.message;$('#note').textContent='Stopped at '+role;logs.push('Error: '+e.message);break}
+  finally{a.classList.remove('active');a.querySelector('small').textContent='Idle'}
+ }
+ controls.forEach(c=>c.disabled=false)
+}
+$('#save').onclick=()=>{
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([logs.join('\n\n')],{type:'text/markdown'}))
+ a.download='studio-runs.md';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+}
+</script></html>
