@@ -146,13 +146,15 @@ class Studio(BaseHTTPRequestHandler):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--project')
+    parser.add_argument('--no-browser', action='store_true')
     args = parser.parse_args()
     if args.project:
         workspace.current = workspace.Project(args.project)
     with ThreadingHTTPServer(('127.0.0.1', 8765), Studio) as server:
         url = 'http://127.0.0.1:8765/'
         print(url, '  Ctrl+C to stop')
-        webbrowser.open(url)
+        if not args.no_browser:
+            webbrowser.open(url)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
