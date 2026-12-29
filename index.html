@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OpenDev Studio · Office</title>
+<title>OpenDev Studio · Team office</title>
 <style>
 *{box-sizing:border-box}
 :root{color-scheme:dark;--line:#303344;--soft:#aeb4cb;--mint:#93f4c9}
@@ -61,13 +61,58 @@ fieldset textarea{margin:4px 0}
 .agent:hover{background:#27293c}
 .agent:focus-visible{outline-offset:-3px}
 #play{padding:12px;border-top:1px solid var(--line)}
+
+body{max-width:1240px;background:radial-gradient(ellipse at 30% -10%,#272237 0%,#11121c 46%,#0e1018 80%) fixed}
+header{padding:16px 0}header strong{display:flex;align-items:center;gap:10px}
+header strong span{font-size:16px;background:#99f3cb;color:#16352d;border-radius:8px;padding:7px 6px}
+h1{margin:18px 0;font-size:24px}
+#office{box-shadow:0 18px 42px #05071140;border-color:#3a3a50}
+.agent{padding:10px 5px;background:#1d1f2d}
+.agent span{display:inline-block;margin-top:3px}
+.agent[data-state=Working],.agent[data-state=Thinking]{background:linear-gradient(#2a3844,#202737);box-shadow:inset 0 2px #91eacb}
+#play{background:#161823}
+#tools{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:16px;align-items:start;margin:18px 0}
+#tools main,#tools #project{margin:0;padding:18px;min-width:0}
+#tools #project{min-height:100%}
+#tools:has(#approval:not([hidden])){grid-template-columns:minmax(0,1fr)}
+#project .row:first-child{margin-top:0}
+#project:has(#workspace:not([hidden])) #tip{display:none}
+#tip{padding:16px 0 0;color:var(--soft);line-height:1.7}
+#tip b{display:block;color:#f1edff;margin:0 0 6px}
+#tip a,aside a{color:var(--mint)}
+#task{margin:12px 0;background:#10121c;min-height:94px}
+#task:focus{outline:1px solid var(--mint)}
+button{transition:background .12s,border-color .12s}
+button:hover:not(:disabled){background:#303246}
+.primary:hover:not(:disabled){background:#baffdc}
+#history:empty{display:none}
+#history{color:var(--soft)}
+#history details{color:#f1f3ff}
+#history button{margin:8px 8px 0 0}
+#history summary{padding:3px 0}
+#history pre,#source,#diff{tab-size:4;line-height:1.6}
+#connection[data-online=true]{color:var(--mint)}
+#guide{border:1px solid #414051;padding:18px 22px;background:#202231;border-radius:12px;margin-top:14px}
+#guide ol{margin-bottom:6px;padding-left:20px;line-height:1.9}
+#guide code{color:#ffc58d;white-space:nowrap}
+@media(max-width:780px){#tools{grid-template-columns:minmax(0,1fr)}#tip{padding-top:4px;font-size:13px}#tip b{display:none}header{gap:8px}#connection{font-size:12px}#tools #project,#tools main{padding:13px}#props button{padding:6px 7px;gap:4px}#props canvas{width:16px}#props{gap:4px}#play{padding:9px}}
 </style>
-<header><strong><span>&lt;/&gt;</span> OpenDev Studio</strong><div class="actions"><span id="connection" role="status"></span><button id="refresh">Refresh models</button></div></header>
+<header><strong><span>&lt;/&gt;</span> OpenDev Studio</strong><div class="actions"><span id="connection" role="status"></span><button id="refresh">Refresh models</button><button id="help" aria-expanded="false" aria-controls="guide">Quick start</button></div></header>
+<aside id="guide" hidden>
+<div class="row"><strong>Run your first task</strong><button id="hideGuide">Close guide</button></div>
+<ol>
+<li>Start <a href="https://ollama.com/download" target="_blank" rel="noreferrer">Ollama</a>. In a terminal, use <code>ollama list</code> to check installed models.</li>
+<li>If the list is empty, download a model with <code>ollama pull qwen3:4b</code>. Then click <b>Refresh models</b>.</li>
+<li>Choose <b>Configure team</b> to assign models. One local model can cover all desks.</li>
+<li>Try a task below. For edits, open a trusted folder and select one file. Review the diff before approving a write.</li>
+</ol>
+</aside>
 <div class="row"><h1>Team office</h1><button id="edit">Configure team</button></div>
 <div id="office"><canvas width="360" height="90" aria-label="Three workstations overlooking a sunset skyline"></canvas><div id="team"></div>
 <div id="play" class="row"><div id="props"></div><small id="reaction" role="status">Choose an item, then tap a desk.</small></div></div>
-<section id="project">
+<div id="tools"><section id="project">
 <div class="row"><strong>Project</strong><div class="actions"><button id="openProject">Open folder</button><button id="closeProject" hidden>Close</button></div></div>
+<div id="tip"><b>Work with your own code</b>Choose a trusted folder to inspect files and review proposed edits. You can also run a task without opening a project.<p><button id="example">Try a sample task →</button></p></div>
 <div id="projectMsg" role="status"></div>
 <div id="workspace" hidden>
 <div class="row"><small id="root"></small><button id="undo" hidden></button></div>
@@ -95,7 +140,7 @@ fieldset textarea{margin:4px 0}
 <div class="row"><span id="notice" role="status">History saves in this browser.</span><button id="run" class="primary" disabled>Run task →</button></div>
 <progress hidden value="0" max="3" aria-label="Completed steps"></progress>
 <div id="warning" role="alert"></div>
-</main>
+</main></div>
 <div class="row"><h2>Task history</h2><div class="actions"><button id="export">Export Markdown</button><button id="clear">Clear history</button></div></div>
 <div id="history"></div>
 <dialog><form><div class="row"><strong>Configure team</strong><button type="button" id="cancel">Cancel</button></div>
@@ -361,7 +406,7 @@ function selected(){
 }
 function controls(){
   lockUI()
-  for(const id of ['edit','refresh','flow','task'])$('#'+id).disabled=busy||loading
+  for(const id of ['edit','refresh','flow','task','example'])$('#'+id).disabled=busy||loading
   $('#clear').disabled=busy||!runs.length
   $('#export').disabled=!runs.length
 }
@@ -384,8 +429,22 @@ async function refresh(){
     $('#connection').textContent=!models.length?'Install a model in Ollama':
       team.some(a=>!models.includes(a.model))?'Missing model · Configure team':'● Ollama connected'
   }catch(e){$('#connection').textContent=e.message}
+  $('#connection').dataset.online=String(models.length>0)
+  if(!models.length)guide(true)
   loading=false
   renderTeam()
+}
+function guide(show){
+  $('#guide').hidden=!show
+  $('#help').setAttribute('aria-expanded',String(show))
+}
+$('#help').onclick=()=>guide($('#guide').hidden)
+$('#hideGuide').onclick=()=>guide(false)
+$('#example').onclick=()=>{
+  if($('#task').value.trim()&&!confirm('Replace the current prompt with a sample task?'))return
+  $('#task').value='Write a Python function that merges overlapping time ranges. Include tests for adjacent ranges and empty input.'
+  controls()
+  $('#task').focus()
 }
 $('#refresh').onclick=refresh
 $('#edit').onclick=()=>{
