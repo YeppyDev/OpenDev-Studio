@@ -52,3 +52,6 @@ class Tests(unittest.TestCase):
         frames = [json.loads(line) for line in self.post(path='/stream')]
         self.assertIn('error', frames[-1])
         self.assertNotIn('done', frames[-1])
+
+    def test_project_requires_session(self):
+        self.assertEqual(self.post(path='/project').status, 403)
